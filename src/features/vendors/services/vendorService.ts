@@ -22,6 +22,13 @@ export const vendorService = {
     return response.data;
   },
 
+  updateVendorSchedule: async (vendorId: number, scrapingIntervalHours: number): Promise<Vendor> => {
+    const response = await apiClient.patch<Vendor>(`/vendors/${vendorId}/schedule`, {
+      scraping_interval_hours: scrapingIntervalHours,
+    });
+    return response.data;
+  },
+
   deleteVendor: async (vendorId: number): Promise<{ message: string }> => {
     const response = await apiClient.delete<{ message: string }>(`/vendors/${vendorId}`);
     return response.data;
@@ -30,5 +37,5 @@ export const vendorService = {
   getCurrencies: async (): Promise<Currency[]> => {
     const response = await apiClient.get<Currency[]>('/currencies');
     return response.data;
-  }
+  },
 };

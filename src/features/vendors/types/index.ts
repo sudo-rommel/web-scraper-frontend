@@ -13,6 +13,8 @@ export interface Vendor {
   contact_email: string | null;
   default_currency_id: number;
   is_active: boolean;
+  scraping_interval_hours?: number;
+  next_run_at?: string | null;
   created_at: string;
   currency?: Currency | null;
   total_catalogs?: number;
@@ -26,4 +28,5 @@ export interface VendorFormData {
   contact_email: string;
   default_currency_id: number;
   is_active: boolean;
+  scraping_interval_hours?: number;
 }

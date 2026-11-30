@@ -2,19 +2,25 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { dashboardService } from '../services/dashboardService';
 import { vendorService } from '../../vendors/services/vendorService';
-import type { Product, Deal } from '../types';
+import type { Product, Deal, ScrapeJob } from '../types';
 import type { Vendor } from '../../vendors/types';
+import { useAuth } from '../../../core/auth/AuthContext';
 import { motion } from 'framer-motion';
 import { 
   Activity, Target, Zap, Terminal, ExternalLink, BookOpen, 
   ShieldCheck, DollarSign, Layers, CheckCircle2, Building2, 
-  Server, Radio, Cpu, Database, ArrowUpRight 
+  Server, Radio, Cpu, Database, ArrowUpRight, Image as ImageIcon, Loader2, Lock
 } from 'lucide-react';
 
 export const DashboardPage = () => {
+  const { hasPermission } = useAuth();
+  const canRunScraper = hasPermission('scraper:run');
   const [products, setProducts] = useState<Product[]>([]);
   const [deals, setDeals] = useState<Deal[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [activeJob, setActiveJob] = useState<ScrapeJob | null>(null);
+  const [isTriggering, setIsTriggering] = useState(false);
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [isEngineOnline, setIsEngineOnline] = useState<boolean>(true);
   const [triggerStatus, setTriggerStatus] = useState<string>('');
@@ -28,14 +34,16 @@ export const DashboardPage = () => {
 
   const loadData = async () => {
     try {
-      const [prodData, dealData, vendorData] = await Promise.all([
+      const [prodData, dealData, vendorData, jobsData] = await Promise.all([
         dashboardService.getProducts(),
         dashboardService.getDeals(),
-        vendorService.getVendors().catch(() => [])
+        vendorService.getVendors().catch(() => []),
+        dashboardService.getScrapeJobs(1).catch(() => [])
       ]);
       setProducts(prodData);
       setDeals(dealData);
       setVendors(vendorData);
+      if (jobsData.length > 0) setActiveJob(jobsData[0]);
       setIsEngineOnline(true);
     } catch (error) {
       console.error("Error fetching data:", error);
@@ -50,19 +58,35 @@ export const DashboardPage = () => {
   }, []);
 
   const handleTrigger = async () => {
-    setTriggerStatus('INICIANDO MOTOR...');
+    if (!canRunScraper || isTriggering) return;
+    setIsTriggering(true);
+    setTriggerStatus('ENCOLANDO MOTOR...');
     try {
-      await dashboardService.triggerScraper();
-      setTriggerStatus('RASTREANDO OFERTAS...');
+      const res = await dashboardService.triggerScraper();
+      setTriggerStatus(`JOB ${res.job_id} EN EJECUCIÓN...`);
       
-      // Consultar ofertas automáticamente después de que el bot ejecute en segundo plano
-      setTimeout(async () => {
-        await loadData();
-        setTriggerStatus('¡OFERTAS ACTUALIZADAS!');
-        setTimeout(() => setTriggerStatus(''), 4000);
-      }, 3500);
-    } catch (err) {
-      setTriggerStatus('ERROR');
+      const pollJob = async (attemptsLeft: number) => {
+        try {
+          const jobState = await dashboardService.getScrapeJob(res.job_id);
+          setActiveJob(jobState);
+          if (jobState.status === 'COMPLETED' || jobState.status === 'FAILED' || attemptsLeft <= 0) {
+            await loadData();
+            setTriggerStatus(jobState.status === 'COMPLETED' ? '¡OFERTAS ACTUALIZADAS!' : 'FINALIZADO CON AVISOS');
+            setIsTriggering(false);
+            setTimeout(() => setTriggerStatus(''), 5000);
+            return;
+          }
+          setTimeout(() => pollJob(attemptsLeft - 1), 2000);
+        } catch {
+          await loadData();
+          setIsTriggering(false);
+          setTriggerStatus('');
+        }
+      };
+      setTimeout(() => pollJob(15), 1500);
+    } catch (err: any) {
+      setTriggerStatus(err.response?.status === 403 ? 'SIN PERMISOS' : 'ERROR');
+      setIsTriggering(false);
       setTimeout(() => setTriggerStatus(''), 4000);
     }
   };
@@ -173,11 +197,45 @@ export const DashboardPage = () => {
             <BookOpen size={16} /> GUÍA & REGLAS
           </button>
           <span style={{ color: 'var(--accent)', fontSize: '0.8rem', textTransform: 'uppercase' }}>{triggerStatus}</span>
-          <button className="sharp-btn" onClick={handleTrigger}>
-            <Zap size={16} /> Ejecutar Scraper
+          <button
+            className="sharp-btn"
+            onClick={handleTrigger}
+            disabled={!canRunScraper || isTriggering}
+            style={{ opacity: !canRunScraper ? 0.5 : 1, cursor: !canRunScraper ? 'not-allowed' : 'pointer' }}
+            title={canRunScraper ? 'Encolar ciclo asíncrono global' : 'Requiere rol ADMIN o ANALYST'}
+          >
+            {!canRunScraper ? <Lock size={15} /> : isTriggering ? <Loader2 size={16} className="animate-spin" /> : <Zap size={16} />}
+            {isTriggering ? 'Escaneando...' : 'Ejecutar Scraper'}
           </button>
         </div>
       </header>
+
+      {/* ESTADO DE LA ÚLTIMA EJECUCIÓN ASÍNCRONA [SCRAP-05] */}
+      {activeJob && (
+        <div style={{
+          background: '#0a0f12',
+          border: '1px solid #1e2d33',
+          borderLeft: `4px solid ${activeJob.status === 'RUNNING' ? 'var(--accent)' : activeJob.status === 'COMPLETED' ? '#00ff66' : '#ffb74d'}`,
+          padding: '0.7rem 1rem',
+          marginBottom: '1.25rem',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '0.75rem',
+          fontSize: '0.78rem',
+          fontFamily: 'monospace',
+        }}>
+          <span>
+            <strong style={{ color: 'var(--accent)' }}>{activeJob.job_id}</strong> ({activeJob.scope}: {activeJob.target_label}) —{' '}
+            <strong style={{ color: activeJob.status === 'COMPLETED' ? '#00ff66' : '#ffb74d' }}>{activeJob.status}</strong>{' '}
+            [{activeJob.completed_tasks}/{activeJob.total_tasks} tareas · {activeJob.offers_found} ofertas · {activeJob.alerts_triggered} alertas]
+          </span>
+          <Link to="/metrics" style={{ color: 'var(--accent)', textDecoration: 'none', fontWeight: 700 }}>
+            VER LOGS Y COLA →
+          </Link>
+        </div>
+      )}
 
       {/* BANNER INFORMATIVO RÁPIDO PARA EL USUARIO */}
       {showHelperBanner && (
@@ -534,6 +592,7 @@ export const DashboardPage = () => {
               <table className="sharp-table">
                 <thead>
                   <tr>
+                    <th>FICHA / MINIATURA</th>
                     <th>OBJETIVO / BÚSQUEDA</th>
                     <th>TIENDA</th>
                     {(displayMode === 'both' || displayMode === 'original') && (
@@ -542,7 +601,7 @@ export const DashboardPage = () => {
                     {(displayMode === 'both' || displayMode === 'usd') && (
                       <th>PRECIO CONVERTIDO (USD)</th>
                     )}
-                    <th>ESTADO</th>
+                    <th>STOCK & CONDICIÓN</th>
                     <th>CAPTURADO</th>
                     <th>ACCIÓN</th>
                   </tr>
@@ -560,11 +619,31 @@ export const DashboardPage = () => {
                         animate={{ opacity: 1, x: 0 }}
                         transition={{ delay: 0.3 + (idx * 0.05) }}
                       >
+                        <td style={{ width: '64px' }}>
+                          {deal.image_url ? (
+                            <img
+                              src={deal.image_url}
+                              alt={deal.product_name || 'Producto'}
+                              onClick={() => setPreviewImage(deal.image_url || null)}
+                              style={{ width: '48px', height: '48px', objectFit: 'contain', background: '#fff', borderRadius: '3px', padding: '2px', cursor: 'zoom-in', border: '1px solid #333' }}
+                              title="Click para ampliar ficha visual [SCRAP-04]"
+                            />
+                          ) : (
+                            <div style={{ width: '48px', height: '48px', background: '#111', border: '1px solid #262626', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#444' }}>
+                              <ImageIcon size={18} />
+                            </div>
+                          )}
+                        </td>
                         <td style={{ fontWeight: 'bold', color: '#fff' }}>
                           <div>{deal.product_name || 'Objetivo'}</div>
                           {deal.offer_title && deal.offer_title !== deal.product_name && (
                             <div style={{ fontSize: '0.75rem', color: '#888', fontWeight: 'normal', marginTop: '0.2rem' }}>
                               {deal.offer_title}
+                            </div>
+                          )}
+                          {deal.warranty && (
+                            <div style={{ fontSize: '0.68rem', color: 'var(--accent)', fontWeight: 'normal', marginTop: '0.15rem' }}>
+                              🛡 {deal.warranty}
                             </div>
                           )}
                         </td>
@@ -612,8 +691,16 @@ export const DashboardPage = () => {
                         )}
 
                         <td>
-                          <span className={`status-indicator ${deal.stock_status === 'IN_STOCK' ? '' : 'offline'}`}></span>
-                          {deal.stock_status === 'IN_STOCK' ? 'En Stock' : deal.stock_status}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                            <span className={`status-indicator ${deal.stock_status === 'IN_STOCK' || deal.stock_status === 'LIMITED' ? '' : 'offline'}`}></span>
+                            <span>{deal.stock_status === 'IN_STOCK' ? 'En Stock' : deal.stock_status === 'LIMITED' ? 'Stock Limitado' : deal.stock_status}</span>
+                          </div>
+                          <div style={{ display: 'flex', gap: '0.3rem', marginTop: '0.3rem', flexWrap: 'wrap' }}>
+                            <span className="panel-chip success" style={{ fontSize: '0.62rem' }}>{deal.condition || 'NEW'}</span>
+                            {deal.stock_quantity != null && (
+                              <span className="panel-chip warning" style={{ fontSize: '0.62rem' }}>{deal.stock_quantity} uds</span>
+                            )}
+                          </div>
                         </td>
                         <td style={{ fontFamily: 'monospace', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                           {new Date(deal.scraped_at).toLocaleTimeString()} ({new Date(deal.scraped_at).toLocaleDateString()})
@@ -642,6 +729,15 @@ export const DashboardPage = () => {
           </div>
         </motion.div>
       </div>
+      {/* MODAL AMPLIAR IMAGEN DE PRODUCTO [SCRAP-04] */}
+      {previewImage && (
+        <div
+          onClick={() => setPreviewImage(null)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', zIndex: 3000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem', cursor: 'zoom-out' }}
+        >
+          <img src={previewImage} alt="Vista previa" style={{ maxWidth: '80vw', maxHeight: '80vh', background: '#fff', padding: '1rem', border: '2px solid var(--accent)' }} />
+        </div>
+      )}
     </motion.div>
   );
 };

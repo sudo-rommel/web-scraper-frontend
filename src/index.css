@@ -505,3 +505,16 @@ body {
   padding: 2rem;
   height: 100vh;
 }
+
+.animate-spin {
+  animation: cirion-spin 1s linear infinite;
+}
+
+@keyframes cirion-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}

@@ -2,8 +2,9 @@ import { useState, useEffect } from 'react';
 import { dashboardService } from '../../dashboard/services/dashboardService';
 import { productService } from '../services/productService';
 import type { Product } from '../../dashboard/types';
+import { useAuth } from '../../../core/auth/AuthContext';
 import { motion } from 'framer-motion';
-import { Database, Plus, Trash2, Crosshair, Edit2, Save, X, Hash, Activity, BookOpen, Sparkles, Lightbulb } from 'lucide-react';
+import { Database, Plus, Trash2, Crosshair, Edit2, Save, X, Hash, Activity, BookOpen, Sparkles, Lightbulb, Zap, Loader2, ShieldAlert } from 'lucide-react';
 
 const SearchableSelect = ({ items, valueId, onChange, onCreate, onDelete, itemNameKey, itemIdKey, defaultItemName }: any) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -105,6 +106,10 @@ const SearchableSelect = ({ items, valueId, onChange, onCreate, onDelete, itemNa
 };
 
 export const ProductsPage = () => {
+  const { user, hasPermission } = useAuth();
+  const canWriteProducts = hasPermission('products:write');
+  const canRunScraper = hasPermission('scraper:run');
+  const [scanningProductId, setScanningProductId] = useState<number | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [brands, setBrands] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
@@ -231,6 +236,21 @@ export const ProductsPage = () => {
       brand_id: prod.brand?.brand_id || 1,
       category_id: prod.category?.category_id || 1
     });
+  };
+
+  const handleScanSingleProduct = async (prod: Product) => {
+    if (!canRunScraper || scanningProductId !== null) return;
+    try {
+      setScanningProductId(prod.product_id);
+      const res = await dashboardService.triggerProductScrape(prod.product_id);
+      showToast(`${res.message} (${res.job_id})`, 'success');
+      setTimeout(() => {
+        setScanningProductId(null);
+      }, 3000);
+    } catch (err: any) {
+      showToast(err.response?.data?.detail || 'Error iniciando escaneo del producto.', 'error');
+      setScanningProductId(null);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -479,8 +499,26 @@ export const ProductsPage = () => {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 2.5fr', gap: '2rem' }}>
+      {!canWriteProducts && (
+        <div style={{
+          background: 'rgba(255, 183, 77, 0.08)',
+          border: '1px solid rgba(255, 183, 77, 0.35)',
+          padding: '0.8rem 1rem',
+          marginBottom: '1.5rem',
+          color: '#ffb74d',
+          fontSize: '0.82rem',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '0.6rem',
+        }}>
+          <ShieldAlert size={16} />
+          Modo solo lectura ({user?.role}): puedes consultar el catálogo de objetivos, pero necesitas rol ADMIN o ANALYST para agregar, editar, eliminar o ejecutar escaneos manuales.
+        </div>
+      )}
+
+      <div style={{ display: 'grid', gridTemplateColumns: canWriteProducts ? '1fr 2.5fr' : '1fr', gap: '2rem' }}>
         {/* FORMULARIO */}
+        {canWriteProducts && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', alignSelf: 'start' }}>
           <div className="sharp-panel" style={{ borderColor: editingId ? 'var(--alert-green)' : 'var(--border-color)' }}>
             <h2 className="section-title">
@@ -688,6 +726,7 @@ export const ProductsPage = () => {
             </button>
           </div>
         </div>
+        )}
 
         {/* TABLA DE PRODUCTOS */}
         <div className="table-container" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -737,23 +776,43 @@ export const ProductsPage = () => {
                   <td>{prod.model_number || '-'}</td>
                   <td>{prod.part_number || '-'}</td>
                   <td>
-                    <div style={{ display: 'flex', gap: '0.5rem' }}>
-                      <button 
-                        onClick={() => handleEditClick(prod)}
-                        className="sharp-btn" 
-                        style={{ padding: '0.4rem', borderColor: 'var(--accent)', color: 'var(--accent)', boxShadow: 'none' }}
-                        title="Editar"
-                      >
-                        <Edit2 size={16} />
-                      </button>
-                      <button 
-                        onClick={() => handleDeleteProduct(prod.product_id, prod.product_name)}
-                        className="sharp-btn danger" 
-                        style={{ padding: '0.4rem', borderColor: '#ff3333', color: '#ff3333', boxShadow: 'none' }}
-                        title="Eliminar"
-                      >
-                        <Trash2 size={16} />
-                      </button>
+                    <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
+                      {canRunScraper && (
+                        <button
+                          type="button"
+                          onClick={() => handleScanSingleProduct(prod)}
+                          disabled={scanningProductId === prod.product_id}
+                          className="sharp-btn"
+                          style={{ padding: '0.4rem 0.65rem', fontSize: '0.7rem', borderColor: '#00ff66', color: '#00ff66', boxShadow: 'none' }}
+                          title="Escanear ahora este producto / Part Number [SCRAP-05]"
+                        >
+                          {scanningProductId === prod.product_id ? <Loader2 size={14} className="animate-spin" /> : <Zap size={14} />}
+                          {scanningProductId === prod.product_id ? '...' : 'Escanear'}
+                        </button>
+                      )}
+                      {canWriteProducts && (
+                        <>
+                          <button 
+                            onClick={() => handleEditClick(prod)}
+                            className="sharp-btn" 
+                            style={{ padding: '0.4rem', borderColor: 'var(--accent)', color: 'var(--accent)', boxShadow: 'none' }}
+                            title="Editar"
+                          >
+                            <Edit2 size={16} />
+                          </button>
+                          <button 
+                            onClick={() => handleDeleteProduct(prod.product_id, prod.product_name)}
+                            className="sharp-btn danger" 
+                            style={{ padding: '0.4rem', borderColor: '#ff3333', color: '#ff3333', boxShadow: 'none' }}
+                            title="Eliminar"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </>
+                      )}
+                      {!canWriteProducts && !canRunScraper && (
+                        <span style={{ color: '#666', fontSize: '0.75rem', fontFamily: 'monospace' }}>Solo lectura</span>
+                      )}
                     </div>
                   </td>
                 </tr>
