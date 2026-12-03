@@ -21,7 +21,6 @@ export const VendorsPage = () => {
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [togglingId, setTogglingId] = useState<number | null>(null);
 
-  // Ordenamiento de tabla
   const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' }>({
     key: 'id',
     direction: 'asc'
@@ -32,7 +31,7 @@ export const VendorsPage = () => {
       setLoading(true);
       const vendorsData = await vendorService.getVendors();
       setVendors(vendorsData);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Error al cargar proveedores:', err);
     } finally {
       setLoading(false);
@@ -63,7 +62,6 @@ export const VendorsPage = () => {
     }
   };
 
-  // Filtrado y ordenamiento
   const filteredVendors = vendors.filter(v => {
     const matchesSearch = 
       v.vendor_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -78,8 +76,8 @@ export const VendorsPage = () => {
   });
 
   const sortedVendors = [...filteredVendors].sort((a, b) => {
-    let aVal: any = '';
-    let bVal: any = '';
+    let aVal: string | number = '';
+    let bVal: string | number = '';
 
     switch (sortConfig.key) {
       case 'id':
@@ -112,216 +110,199 @@ export const VendorsPage = () => {
     return 0;
   });
 
-  // Métricas reales
   const totalVendors = vendors.length;
   const activeVendors = vendors.filter(v => v.is_active).length;
   const pausedVendors = totalVendors - activeVendors;
   const totalCatalogs = vendors.reduce((acc, curr) => acc + (curr.total_catalogs || 0), 0);
 
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.3 }}>
-      {/* CABECERA */}
-      <header className="sharp-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+    <motion.div 
+      initial={{ opacity: 0 }} 
+      animate={{ opacity: 1 }} 
+      transition={{ duration: 0.2 }}
+      className="max-w-7xl mx-auto p-4 md:p-8 space-y-6"
+    >
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-zinc-200 dark:border-zinc-800">
         <div>
-          <h1><Server size={28} color="var(--accent)" /> PROVEEDORES & FUENTES</h1>
-          <p className="system-status">CONTROL OPERATIVO DE PLATAFORMAS EN EL MOTOR DE BÚSQUEDA</p>
+          <span className="text-[11px] uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400 font-mono">
+            INFRAESTRUCTURA Y FUENTES
+          </span>
+          <h1 className="text-xl md:text-2xl font-bold tracking-tight text-zinc-950 dark:text-zinc-50 flex items-center gap-2 mt-0.5">
+            <Server size={22} className="text-zinc-700 dark:text-zinc-300" />
+            Proveedores & Plataformas
+          </h1>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+            Control de fuentes activas para el ciclo autónomo de scraping.
+          </p>
         </div>
         <div>
           <button 
+            type="button"
             onClick={loadData} 
-            className="sharp-btn" 
-            title="Refrescar estado de plataformas"
-            style={{ padding: '0.6rem 1.2rem' }}
+            className="h-10 md:h-10 px-4 inline-flex items-center gap-2 text-xs font-semibold rounded bg-zinc-100 hover:bg-zinc-200 text-zinc-950 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:text-zinc-50 border border-zinc-200 dark:border-zinc-800 transition-colors"
           >
-            <RefreshCw size={16} /> Refrescar
+            <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+            <span>Refrescar</span>
           </button>
         </div>
-      </header>
+      </div>
 
-      {/* MÉTRICAS CENTRALES CON ESTILO SHARP-GRID */}
-      <div className="sharp-grid" style={{ marginBottom: '2.5rem' }}>
-        <div className="sharp-panel">
-          <div className="panel-title"><Server size={16} /> Fuentes Configuradas</div>
-          <div className="panel-data">{totalVendors}</div>
-          <div className="panel-meta">
-            <span>PLATAFORMAS INTEGRADAS POR DESARROLLO</span>
+      {/* Metric Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 rounded">
+          <div className="flex items-center gap-2 text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
+            <Server size={14} /> Total Fuentes
+          </div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-zinc-950 dark:text-zinc-50 mt-2">
+            {totalVendors}
+          </div>
+          <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">
+            Plataformas conectadas
           </div>
         </div>
 
-        <div className="sharp-panel">
-          <div className="panel-title"><Power size={16} /> Estado en Scraper</div>
-          <div className="panel-data" style={{ color: activeVendors > 0 ? '#00ff66' : '#ff3333' }}>
-            <span className={`status-indicator ${activeVendors > 0 ? 'processing' : ''}`} style={{ background: activeVendors > 0 ? '#00ff66' : '#ff3333' }}></span> {activeVendors} / {totalVendors}
+        <div className="bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 rounded">
+          <div className="flex items-center gap-2 text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
+            <Power size={14} /> Estado Activo
           </div>
-          <div className="panel-meta">
-            <span>{activeVendors === totalVendors ? '100% ACTIVAS EN BÚSQUEDA' : `${pausedVendors} PAUSADAS POR USUARIO`}</span>
+          <div className="text-2xl font-bold font-mono tabular-nums text-zinc-950 dark:text-zinc-50 mt-2 flex items-center gap-2">
+            <span className={`inline-block w-2.5 h-2.5 rounded-full ${activeVendors > 0 ? 'bg-emerald-500' : 'bg-red-500'}`}></span>
+            {activeVendors} <span className="text-sm font-normal text-zinc-500">/ {totalVendors}</span>
+          </div>
+          <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">
+            {pausedVendors > 0 ? `${pausedVendors} pausadas por el operador` : 'Todas activas'}
           </div>
         </div>
 
-        <div className="sharp-panel">
-          <div className="panel-title"><Database size={16} /> Catálogos Monitoreados</div>
-          <div className="panel-data">{totalCatalogs}</div>
-          <div className="panel-meta">
-            <span>OBJETIVOS VINCULADOS EN VENDOR_CATALOG</span>
+        <div className="bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 rounded">
+          <div className="flex items-center gap-2 text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
+            <Database size={14} /> Catálogos
+          </div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-zinc-950 dark:text-zinc-50 mt-2">
+            {totalCatalogs}
+          </div>
+          <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">
+            Productos registrados en catálogos
           </div>
         </div>
       </div>
 
-      {/* TABLA DE PLATAFORMAS Y CONTROL DE ACTIVACIÓN */}
-      <div className="table-container" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', padding: '1.5rem 1.5rem 0.5rem 1.5rem' }}>
-          <h2 className="section-title" style={{ margin: 0 }}>
-            <Server size={18} /> Plataformas Disponibles ({sortedVendors.length})
-          </h2>
-
-          <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', alignItems: 'center', background: '#0a0a0a', border: '1px solid var(--border-color)', borderRadius: '4px', padding: '0 0.8rem' }}>
-              <Search size={16} color="var(--text-secondary)" />
-              <input 
-                type="text" 
-                placeholder="Buscar plataforma o país..." 
-                value={searchTerm}
-                onChange={e => setSearchTerm(e.target.value)}
-                style={{ background: 'transparent', border: 'none', color: '#fff', padding: '0.6rem 0.8rem', fontFamily: 'monospace', outline: 'none', width: '220px' }}
-              />
-            </div>
-
-            <select 
-              value={statusFilter}
-              onChange={e => setStatusFilter(e.target.value as any)}
-              style={{ background: '#0a0a0a', border: '1px solid var(--border-color)', color: '#fff', padding: '0.6rem 1rem', borderRadius: '4px', fontFamily: 'monospace' }}
-            >
-              <option value="all">Todos los estados</option>
-              <option value="active">Solo Activas</option>
-              <option value="inactive">Solo Pausadas</option>
-            </select>
-          </div>
+      {/* Control & Search Bar */}
+      <div className="bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded p-4 flex flex-col sm:flex-row gap-3 justify-between items-center">
+        <div className="relative w-full sm:w-80">
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+          <input 
+            type="text" 
+            placeholder="Buscar por nombre o país..." 
+            value={searchTerm}
+            onChange={e => setSearchTerm(e.target.value)}
+            className="w-full h-10 md:h-10 pl-9 pr-3 text-xs bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded text-zinc-950 dark:text-zinc-50 placeholder-zinc-400 focus:outline-none focus:ring-1 focus:ring-zinc-400 dark:focus:ring-zinc-600 font-mono"
+          />
         </div>
 
-        <table className="sharp-table">
+        <select 
+          value={statusFilter}
+          onChange={e => setStatusFilter(e.target.value as 'all' | 'active' | 'inactive')}
+          className="w-full sm:w-auto h-10 md:h-10 px-3 text-xs bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded text-zinc-950 dark:text-zinc-50 focus:outline-none font-mono"
+        >
+          <option value="all">Todos los estados</option>
+          <option value="active">Solo Activas</option>
+          <option value="inactive">Solo Pausadas</option>
+        </select>
+      </div>
+
+      {/* Desktop Table View (>= md) */}
+      <div className="hidden md:block bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded overflow-hidden">
+        <table className="w-full text-left text-xs">
           <thead>
-            <tr>
-              <th onClick={() => handleSort('id')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+            <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 uppercase tracking-wider font-semibold">
+              <th onClick={() => handleSort('id')} className="py-2.5 px-4 cursor-pointer select-none">
                 ID {sortConfig.key === 'id' ? (sortConfig.direction === 'asc' ? '↑' : '↓') : ''}
               </th>
-              <th onClick={() => handleSort('name')} style={{ cursor: 'pointer', userSelect: 'none' }}>
-                PLATAFORMA {sortConfig.key === 'name' ? (sortConfig.direction === 'asc' ? '↑' : '↓') : ''}
+              <th onClick={() => handleSort('name')} className="py-2.5 px-4 cursor-pointer select-none">
+                Plataforma {sortConfig.key === 'name' ? (sortConfig.direction === 'asc' ? '↑' : '↓') : ''}
               </th>
-              <th>CONTROLADOR / DRIVER</th>
-              <th onClick={() => handleSort('country')} style={{ cursor: 'pointer', userSelect: 'none' }}>
-                PAÍS {sortConfig.key === 'country' ? (sortConfig.direction === 'asc' ? '↑' : '↓') : ''}
+              <th className="py-2.5 px-4">Driver / Módulo</th>
+              <th onClick={() => handleSort('country')} className="py-2.5 px-4 cursor-pointer select-none">
+                País {sortConfig.key === 'country' ? (sortConfig.direction === 'asc' ? '↑' : '↓') : ''}
               </th>
-              <th>MONEDA BASE</th>
-              <th onClick={() => handleSort('catalogs')} style={{ cursor: 'pointer', userSelect: 'none' }}>
-                CATÁLOGOS ASIGNADOS {sortConfig.key === 'catalogs' ? (sortConfig.direction === 'asc' ? '↑' : '↓') : ''}
+              <th className="py-2.5 px-4">Moneda</th>
+              <th onClick={() => handleSort('catalogs')} className="py-2.5 px-4 cursor-pointer select-none">
+                Catálogos {sortConfig.key === 'catalogs' ? (sortConfig.direction === 'asc' ? '↑' : '↓') : ''}
               </th>
-              <th onClick={() => handleSort('status')} style={{ cursor: 'pointer', userSelect: 'none', textAlign: 'center' }}>
-                ESTADO EN SCRAPER {sortConfig.key === 'status' ? (sortConfig.direction === 'asc' ? '↑' : '↓') : ''}
+              <th onClick={() => handleSort('status')} className="py-2.5 px-4 cursor-pointer select-none text-right">
+                Estado
               </th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
             {loading ? (
               <tr>
-                <td colSpan={7} style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-secondary)' }}>
-                  Cargando plataformas...
+                <td colSpan={7} className="py-12 text-center text-zinc-400">
+                  Cargando proveedores...
                 </td>
               </tr>
             ) : sortedVendors.length === 0 ? (
               <tr>
-                <td colSpan={7} style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-secondary)' }}>
+                <td colSpan={7} className="py-12 text-center text-zinc-400">
                   No se encontraron plataformas que coincidan con la búsqueda.
                 </td>
               </tr>
             ) : (
               sortedVendors.map(vendor => (
-                <tr key={vendor.vendor_id}>
-                  <td style={{ color: 'var(--text-secondary)' }}>#{vendor.vendor_id}</td>
-                  <td>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                      <span style={{ fontWeight: 'bold', color: '#fff', fontSize: '1rem' }}>{vendor.vendor_name}</span>
+                <tr key={vendor.vendor_id} className="hover:bg-zinc-100/60 dark:hover:bg-zinc-800/40 transition-colors">
+                  <td className="py-2.5 px-4 font-mono text-zinc-400">#{vendor.vendor_id}</td>
+                  <td className="py-2.5 px-4">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-zinc-950 dark:text-zinc-50">{vendor.vendor_name}</span>
                       {vendor.website && (
                         <a 
                           href={vendor.website} 
                           target="_blank" 
                           rel="noreferrer" 
                           title={`Abrir ${vendor.website}`}
-                          style={{ color: 'var(--accent)', opacity: 0.8 }}
+                          className="text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-50 transition-colors"
                         >
-                          <ExternalLink size={14} />
+                          <ExternalLink size={13} />
                         </a>
                       )}
                     </div>
                   </td>
-                  <td>
-                    <span style={{ 
-                      padding: '0.25rem 0.6rem', 
-                      background: 'rgba(0, 240, 255, 0.08)', 
-                      border: '1px solid rgba(0, 240, 255, 0.25)', 
-                      color: 'var(--accent)',
-                      fontSize: '0.78rem', 
-                      borderRadius: '3px',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.4rem',
-                      fontFamily: 'monospace'
-                    }}>
-                      <Cpu size={13} /> {vendor.vendor_name.toLowerCase()}.py
+                  <td className="py-2.5 px-4">
+                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-mono border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 text-zinc-600 dark:text-zinc-400">
+                      <Cpu size={12} /> {vendor.vendor_name.toLowerCase().replace(/\s+/g, '_')}.py
                     </span>
                   </td>
-                  <td>
-                    <span style={{ 
-                      padding: '0.2rem 0.5rem', 
-                      background: '#151515', 
-                      border: '1px solid #333', 
-                      fontSize: '0.75rem', 
-                      borderRadius: '3px',
-                      fontWeight: 600,
-                      letterSpacing: '1px'
-                    }}>
+                  <td className="py-2.5 px-4">
+                    <span className="font-mono text-xs font-semibold px-1.5 py-0.5 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-800">
                       {vendor.country_code}
                     </span>
                   </td>
-                  <td>
-                    <span style={{ color: 'var(--accent)', fontWeight: 600 }}>
+                  <td className="py-2.5 px-4 font-mono">
+                    <span className="font-medium text-zinc-950 dark:text-zinc-50">
                       {vendor.currency?.currency_code || 'USD'}
                     </span>
-                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', marginLeft: '0.4rem' }}>
+                    <span className="text-zinc-400 text-[11px] ml-1">
                       ({vendor.currency?.symbol || '$'})
                     </span>
                   </td>
-                  <td>
-                    <span style={{ fontWeight: 600, color: '#fff' }}>
-                      {vendor.total_catalogs || 0}
-                    </span>
-                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', marginLeft: '0.3rem' }}>
-                      ítems
-                    </span>
+                  <td className="py-2.5 px-4 font-mono tabular-nums">
+                    {vendor.total_catalogs || 0}
                   </td>
-                  <td style={{ textAlign: 'center' }}>
-                    <button 
+                  <td className="py-2.5 px-4 text-right">
+                    <button
+                      type="button"
                       onClick={() => handleToggleStatus(vendor.vendor_id)}
                       disabled={togglingId === vendor.vendor_id}
-                      style={{ 
-                        background: vendor.is_active ? 'rgba(0, 255, 102, 0.12)' : 'rgba(255, 51, 51, 0.12)', 
-                        border: `1px solid ${vendor.is_active ? '#00ff66' : '#ff3333'}`, 
-                        color: vendor.is_active ? '#00ff66' : '#ff3333',
-                        padding: '0.45rem 1.2rem',
-                        fontSize: '0.8rem',
-                        fontWeight: 'bold',
-                        cursor: togglingId === vendor.vendor_id ? 'wait' : 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '0.5rem',
-                        borderRadius: '3px',
-                        transition: 'all 0.2s',
-                        minWidth: '125px'
-                      }}
-                      title={vendor.is_active ? 'Click para pausar scraping en esta tienda' : 'Click para activar scraping en esta tienda'}
+                      className={`h-8 px-3 inline-flex items-center gap-1.5 rounded text-xs font-semibold border transition-colors ${
+                        vendor.is_active
+                          ? 'text-emerald-500 bg-emerald-500/10 border-emerald-500/20 hover:bg-emerald-500/20'
+                          : 'text-zinc-400 bg-zinc-500/10 border-zinc-500/20 hover:bg-zinc-500/20'
+                      }`}
                     >
-                      {vendor.is_active ? <CheckCircle2 size={15} /> : <XCircle size={15} />}
-                      {vendor.is_active ? 'ACTIVO' : 'PAUSADO'}
+                      {vendor.is_active ? <CheckCircle2 size={13} /> : <XCircle size={13} />}
+                      <span>{vendor.is_active ? 'Activa' : 'Pausada'}</span>
                     </button>
                   </td>
                 </tr>
@@ -329,6 +310,64 @@ export const VendorsPage = () => {
             )}
           </tbody>
         </table>
+      </div>
+
+      {/* Mobile Stacked Cards (< md) */}
+      <div className="md:hidden space-y-3">
+        {loading ? (
+          <div className="p-8 text-center text-xs text-zinc-400">Cargando proveedores...</div>
+        ) : sortedVendors.length === 0 ? (
+          <div className="p-8 text-center text-xs text-zinc-400">No se encontraron plataformas.</div>
+        ) : (
+          sortedVendors.map(vendor => (
+            <div 
+              key={vendor.vendor_id}
+              className="bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded p-4 space-y-3"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-sm text-zinc-950 dark:text-zinc-50">{vendor.vendor_name}</span>
+                  {vendor.website && (
+                    <a href={vendor.website} target="_blank" rel="noreferrer" className="text-zinc-400">
+                      <ExternalLink size={14} />
+                    </a>
+                  )}
+                </div>
+                <span className="font-mono text-xs text-zinc-400">#{vendor.vendor_id}</span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+                <div>
+                  <span className="text-zinc-400 text-[10px] block uppercase">País / Moneda</span>
+                  <span>{vendor.country_code} ({vendor.currency?.currency_code || 'USD'})</span>
+                </div>
+                <div>
+                  <span className="text-zinc-400 text-[10px] block uppercase">Catálogos</span>
+                  <span>{vendor.total_catalogs || 0} ítems</span>
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+                <span className="text-[11px] font-mono text-zinc-500">
+                  <Cpu size={12} className="inline mr-1" /> {vendor.vendor_name.toLowerCase()}.py
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleToggleStatus(vendor.vendor_id)}
+                  disabled={togglingId === vendor.vendor_id}
+                  className={`h-11 px-4 inline-flex items-center gap-2 rounded text-xs font-semibold border ${
+                    vendor.is_active
+                      ? 'text-emerald-500 bg-emerald-500/10 border-emerald-500/20'
+                      : 'text-zinc-400 bg-zinc-500/10 border-zinc-500/20'
+                  }`}
+                >
+                  {vendor.is_active ? <CheckCircle2 size={15} /> : <XCircle size={15} />}
+                  <span>{vendor.is_active ? 'Activa' : 'Pausada'}</span>
+                </button>
+              </div>
+            </div>
+          ))
+        )}
       </div>
     </motion.div>
   );
