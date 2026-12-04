@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, Database, Server, CircleDollarSign, FileSpreadsheet, ShoppingCart, Sun, Moon, HelpCircle } from 'lucide-react';
+import { LayoutDashboard, Database, Server, CircleDollarSign, FileSpreadsheet, ShoppingCart, Bell, Sun, Moon, HelpCircle } from 'lucide-react';
 import { useTheme } from '../theme/ThemeContext';
 
 interface SidebarProps {
@@ -50,6 +50,11 @@ export const Sidebar = ({ onOpenGuide }: SidebarProps) => {
         <NavLink to="/quotes" className={navLinkClass}>
           <ShoppingCart size={18} className="shrink-0" />
           <span>Canasta & Cotizaciones</span>
+        </NavLink>
+
+        <NavLink to="/alerts" className={navLinkClass}>
+          <Bell size={18} className="shrink-0" />
+          <span>Alertas</span>
         </NavLink>
 
         <NavLink to="/vendors" className={navLinkClass}>

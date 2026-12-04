@@ -6,6 +6,7 @@ import { VendorsPage } from './features/vendors/pages/VendorsPage';
 import { CurrenciesPage } from './features/currencies/pages/CurrenciesPage';
 import { B2BImportPage } from './features/b2b/pages/B2BImportPage';
 import { QuotesPage } from './features/quotes/pages/QuotesPage';
+import { AlertsPage } from './features/alerts/pages/AlertsPage';
 import { ThemeProvider } from './core/theme/ThemeContext';
 import './index.css';
 
@@ -18,6 +19,7 @@ function App() {
             <Route index element={<DashboardPage />} />
             <Route path="products" element={<ProductsPage />} />
             <Route path="quotes" element={<QuotesPage />} />
+            <Route path="alerts" element={<AlertsPage />} />
             <Route path="vendors" element={<VendorsPage />} />
             <Route path="currencies" element={<CurrenciesPage />} />
             <Route path="b2b" element={<B2BImportPage />} />

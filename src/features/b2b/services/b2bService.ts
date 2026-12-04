@@ -46,5 +46,13 @@ export const b2bService = {
   async getHistory(): Promise<B2BImportRecord[]> {
     const response = await apiClient.get<B2BImportRecord[]>('/b2b/history');
     return response.data;
+  },
+
+  /**
+   * Genera la URL de descarga del archivo original guardado en el servidor.
+   */
+  getDownloadUrl(importId: number): string {
+    const base = apiClient.defaults.baseURL || 'http://127.0.0.1:8000/api';
+    return `${base}/b2b/imports/${importId}/download`;
   }
 };

@@ -10,7 +10,8 @@ import {
   Building2, 
   RefreshCw,
   ExternalLink,
-  ChevronRight
+  ChevronRight,
+  Download
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { b2bService } from '../services/b2bService';
@@ -565,12 +566,13 @@ export const B2BImportPage = () => {
                 <th className="py-2 px-4 text-right">Nuevos</th>
                 <th className="py-2 px-4">Fecha Carga</th>
                 <th className="py-2 px-4 text-right">Estado</th>
+                <th className="py-2 px-4 text-right">Archivo</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800 font-mono">
               {history.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-zinc-400">
+                  <td colSpan={9} className="py-8 text-center text-zinc-400">
                     Aún no se han importado archivos B2B.
                   </td>
                 </tr>
@@ -602,6 +604,21 @@ export const B2BImportPage = () => {
                       <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                         {h.status}
                       </span>
+                    </td>
+                    <td className="py-2.5 px-4 text-right">
+                      {h.raw_metadata?.file_path ? (
+                        <a
+                          href={b2bService.getDownloadUrl(h.import_id)}
+                          download={h.file_name}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-sans font-semibold border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-200 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 transition-colors"
+                          title={`Descargar ${h.file_name}`}
+                        >
+                          <Download size={12} />
+                          <span>Ver / Descargar</span>
+                        </a>
+                      ) : (
+                        <span className="text-[10px] text-zinc-400">Sin archivo</span>
+                      )}
                     </td>
                   </tr>
                 ))
@@ -635,7 +652,19 @@ export const B2BImportPage = () => {
                 </div>
                 <div className="flex items-center justify-between text-zinc-600 dark:text-zinc-400 font-mono text-[11px] pt-1 border-t border-zinc-100 dark:border-zinc-800">
                   <span>{h.total_rows} filas ({h.matched_products} cruces P/N)</span>
-                  <span>{new Date(h.imported_at).toLocaleDateString()}</span>
+                  <div className="flex items-center gap-2">
+                    <span>{new Date(h.imported_at).toLocaleDateString()}</span>
+                    {h.raw_metadata?.file_path && (
+                      <a
+                        href={b2bService.getDownloadUrl(h.import_id)}
+                        download={h.file_name}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-sans font-semibold border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200"
+                      >
+                        <Download size={10} />
+                        <span>Descargar</span>
+                      </a>
+                    )}
+                  </div>
                 </div>
               </div>
             ))

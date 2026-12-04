@@ -40,5 +40,7 @@ export interface B2BImportRecord {
     processed_items?: number;
     mapping?: Record<string, string>;
     vendor_name?: string;
+    file_path?: string;
+    stored_filename?: string;
   };
 }
