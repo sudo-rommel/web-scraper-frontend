@@ -2,13 +2,15 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { dashboardService } from '../services/dashboardService';
 import { vendorService } from '../../vendors/services/vendorService';
+import { currencyService } from '../../currencies/services/currencyService';
+import { quoteService } from '../../quotes/services/quoteService';
 import type { Product, Deal } from '../types';
 import type { Vendor } from '../../vendors/types';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { 
-  Activity, Target, Zap, Terminal, ExternalLink, BookOpen, 
-  ShieldCheck, DollarSign, Layers, CheckCircle2, Building2, 
-  Server, Radio, Cpu, Database, ArrowUpRight 
+  Activity, Play, ExternalLink, RefreshCw,
+  Server, Database, Search, ArrowUpRight, DollarSign, Image as ImageIcon,
+  X, ZoomIn, ShoppingCart, Check
 } from 'lucide-react';
 
 export const DashboardPage = () => {
@@ -18,27 +20,42 @@ export const DashboardPage = () => {
   const [loading, setLoading] = useState(true);
   const [isEngineOnline, setIsEngineOnline] = useState<boolean>(true);
   const [triggerStatus, setTriggerStatus] = useState<string>('');
-  const [sortConfig, setSortConfig] = useState<{ key: string, direction: 'asc' | 'desc' } | null>(null);
+  const [searchDeal, setSearchDeal] = useState<string>('');
+  const [vendorFilter, setVendorFilter] = useState<string>('all');
   const [exchangeRate, setExchangeRate] = useState<number>(() => {
-    const saved = localStorage.getItem('custom_usd_exchange_rate');
+    const saved = localStorage.getItem('pairazaman_usd_exchange_rate');
     return saved ? parseFloat(saved) : 3.75;
   });
   const [displayMode, setDisplayMode] = useState<'both' | 'usd' | 'original'>('both');
-  const [showHelperBanner, setShowHelperBanner] = useState(true);
+  const [previewDeal, setPreviewDeal] = useState<Deal | null>(null);
+  const [addingToCartId, setAddingToCartId] = useState<number | null>(null);
+  const [addedToCartId, setAddedToCartId] = useState<number | null>(null);
+  const [basketToast, setBasketToast] = useState<string | null>(null);
+  const [activeBasketCount, setActiveBasketCount] = useState<number>(0);
 
   const loadData = async () => {
     try {
-      const [prodData, dealData, vendorData] = await Promise.all([
+      setLoading(true);
+      const [prodData, dealData, vendorData, rateData, activeProj] = await Promise.all([
         dashboardService.getProducts(),
         dashboardService.getDeals(),
-        vendorService.getVendors().catch(() => [])
+        vendorService.getVendors().catch(() => []),
+        currencyService.getLatestRates().catch(() => []),
+        quoteService.getActiveProject().catch(() => null)
       ]);
       setProducts(prodData);
       setDeals(dealData);
       setVendors(vendorData);
+      if (activeProj && activeProj.items) {
+        setActiveBasketCount(activeProj.items.length);
+      }
+      const pen = rateData.find(r => r.currency_code === 'PEN');
+      if (pen && pen.rate_from_usd > 0) {
+        setExchangeRate(pen.rate_from_usd);
+      }
       setIsEngineOnline(true);
     } catch (error) {
-      console.error("Error fetching data:", error);
+      console.error("Error fetching dashboard data:", error);
       setIsEngineOnline(false);
     } finally {
       setLoading(false);
@@ -49,599 +66,668 @@ export const DashboardPage = () => {
     loadData();
   }, []);
 
+  const handleAddToBasket = async (deal: Deal, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    try {
+      setAddingToCartId(deal.log_id);
+      const active = await quoteService.getActiveProject();
+      const costUSD = deal.currency_code === 'USD' ? deal.price_original : (deal.price_original / exchangeRate);
+      const updated = await quoteService.addItem(active.project_id, {
+        log_id: deal.log_id,
+        product_name: deal.product_name || 'Hardware IT',
+        offer_title: deal.offer_title || undefined,
+        vendor_name: deal.vendor_name || undefined,
+        product_url: deal.product_url || undefined,
+        image_url: deal.image_url || undefined,
+        quantity: 1,
+        unit_cost_usd: Number(costUSD.toFixed(2)),
+        shipping_usd: 0.0,
+        margin_percentage: 15.0
+      });
+      setActiveBasketCount(updated.items?.length || 0);
+      setAddedToCartId(deal.log_id);
+      setBasketToast(`Añadido a cotización: ${deal.offer_title?.slice(0, 45) || 'Producto'}`);
+      setTimeout(() => setAddedToCartId(null), 2500);
+      setTimeout(() => setBasketToast(null), 4000);
+    } catch (err) {
+      console.error("Error al añadir a canasta:", err);
+      setBasketToast('Error al agregar a la cotización');
+      setTimeout(() => setBasketToast(null), 3000);
+    } finally {
+      setAddingToCartId(null);
+    }
+  };
+
   const handleTrigger = async () => {
     setTriggerStatus('INICIANDO MOTOR...');
     try {
       await dashboardService.triggerScraper();
-      setTriggerStatus('RASTREANDO OFERTAS...');
-      
-      // Consultar ofertas automáticamente después de que el bot ejecute en segundo plano
+      setTriggerStatus('RASTREANDO...');
       setTimeout(async () => {
         await loadData();
-        setTriggerStatus('¡OFERTAS ACTUALIZADAS!');
+        setTriggerStatus('OFERTAS ACTUALIZADAS');
         setTimeout(() => setTriggerStatus(''), 4000);
       }, 3500);
-    } catch (err) {
-      setTriggerStatus('ERROR');
+    } catch {
+      setTriggerStatus('ERROR DE CONEXIÓN');
       setTimeout(() => setTriggerStatus(''), 4000);
     }
   };
 
-  const handleSort = (key: string) => {
-    let direction: 'asc' | 'desc' = 'asc';
-    if (sortConfig && sortConfig.key === key && sortConfig.direction === 'asc') {
-      direction = 'desc';
-    }
-    setSortConfig({ key, direction });
+  const handleExchangeRateChange = (rate: number) => {
+    setExchangeRate(rate);
+    localStorage.setItem('pairazaman_usd_exchange_rate', rate.toString());
   };
 
-  const sortedProducts = [...products];
-  if (sortConfig !== null) {
-    sortedProducts.sort((a, b) => {
-      let aVal: any = '';
-      let bVal: any = '';
+  // Filtrado de ofertas
+  const filteredDeals = deals.filter(deal => {
+    const query = searchDeal.toLowerCase();
+    const matchesSearch = 
+      (deal.product_name || '').toLowerCase().includes(query) ||
+      (deal.offer_title || '').toLowerCase().includes(query) ||
+      (deal.vendor_name || '').toLowerCase().includes(query);
       
-      switch (sortConfig.key) {
-        case 'id':
-          aVal = a.product_id;
-          bVal = b.product_id;
-          break;
-        case 'name':
-          aVal = a.product_name.toLowerCase();
-          bVal = b.product_name.toLowerCase();
-          break;
-        case 'brand':
-          aVal = (a.brand?.brand_name || '').toLowerCase();
-          bVal = (b.brand?.brand_name || '').toLowerCase();
-          break;
-        case 'category':
-          aVal = (a.category?.category_name || '').toLowerCase();
-          bVal = (b.category?.category_name || '').toLowerCase();
-          break;
-        case 'model':
-          aVal = (a.model_number || '').toLowerCase();
-          bVal = (b.model_number || '').toLowerCase();
-          break;
-        case 'part':
-          aVal = (a.part_number || '').toLowerCase();
-          bVal = (b.part_number || '').toLowerCase();
-          break;
-      }
-      
-      if (aVal < bVal) {
-        return sortConfig.direction === 'asc' ? -1 : 1;
-      }
-      if (aVal > bVal) {
-        return sortConfig.direction === 'asc' ? 1 : -1;
-      }
-      return 0;
-    });
-  }
+    const matchesVendor = vendorFilter === 'all' || deal.vendor_name === vendorFilter;
+    return matchesSearch && matchesVendor;
+  });
 
-  const [expandedDescIds, setExpandedDescIds] = useState<number[]>([]);
-  
-  const toggleDesc = (id: number) => {
-    if (expandedDescIds.includes(id)) {
-      setExpandedDescIds(expandedDescIds.filter(x => x !== id));
-    } else {
-      setExpandedDescIds([...expandedDescIds, id]);
-    }
-  };
-
-  const ciscoCount = products.filter(p => (p.brand?.brand_name || p.product_name).toLowerCase().includes('cisco')).length;
-  const mikrotikCount = products.filter(p => (p.brand?.brand_name || p.product_name).toLowerCase().includes('mikrotik')).length;
-  const amazonDeals = deals.filter(d => (d.vendor_name || '').toLowerCase().includes('amazon')).length;
-  const mlDeals = deals.filter(d => (d.vendor_name || '').toLowerCase().includes('mercadolibre')).length;
-
-  const displayVendors = vendors.length > 0 ? vendors : [
-    { vendor_id: 1, vendor_name: 'Amazon', country_code: 'US', default_currency_id: 1, is_active: true, created_at: '' },
-    { vendor_id: 2, vendor_name: 'MercadoLibre', country_code: 'PE', default_currency_id: 2, is_active: true, created_at: '' },
-    { vendor_id: 3, vendor_name: 'Legrand Perú', country_code: 'PE', default_currency_id: 2, is_active: true, created_at: '' },
-    { vendor_id: 4, vendor_name: 'Wesco Anixter', country_code: 'PE', default_currency_id: 1, is_active: true, created_at: '' }
-  ];
-  const activeVendorsCount = displayVendors.filter(v => v.is_active).length;
-
-  const container = {
-    hidden: { opacity: 0 },
-    show: {
-      opacity: 1,
-      transition: { staggerChildren: 0.1 }
-    }
-  };
-
-  const item = {
-    hidden: { y: 20, opacity: 0 },
-    show: { y: 0, opacity: 1, transition: { type: "spring" as const, stiffness: 300, damping: 24 } }
-  };
+  const activeVendorsCount = vendors.filter(v => v.is_active).length;
 
   return (
-    <motion.div initial="hidden" animate="show" variants={container}>
-      <header className="sharp-header">
-        <h1><Terminal size={28} color="var(--accent)"/> MONITOR CENTRAL</h1>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
-          <button 
-            type="button"
-            className="sharp-btn"
-            onClick={() => window.dispatchEvent(new CustomEvent('open-system-guide'))}
-            style={{ 
-              background: 'rgba(0, 240, 255, 0.05)', 
-              borderColor: 'var(--accent)', 
-              color: 'var(--accent)',
-              fontSize: '0.8rem'
-            }}
-          >
-            <BookOpen size={16} /> GUÍA & REGLAS
-          </button>
-          <span style={{ color: 'var(--accent)', fontSize: '0.8rem', textTransform: 'uppercase' }}>{triggerStatus}</span>
-          <button className="sharp-btn" onClick={handleTrigger}>
-            <Zap size={16} /> Ejecutar Scraper
-          </button>
-        </div>
-      </header>
-
-      {/* BANNER INFORMATIVO RÁPIDO PARA EL USUARIO */}
-      {showHelperBanner && (
-        <div style={{
-          background: 'linear-gradient(90deg, rgba(0, 240, 255, 0.04) 0%, rgba(20, 20, 20, 0.8) 100%)',
-          border: '1px solid #222',
-          borderLeft: '4px solid var(--accent)',
-          padding: '1rem 1.25rem',
-          marginBottom: '2rem',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'flex-start',
-          gap: '1rem',
-          fontSize: '0.8rem',
-          lineHeight: '1.5'
-        }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-            <div style={{ fontWeight: 'bold', color: '#fff', display: 'flex', alignItems: 'center', gap: '0.5rem', letterSpacing: '0.5px' }}>
-              <ShieldCheck size={16} color="var(--accent)" /> REGLAS ACTIVAS DEL SISTEMA DE RASTREO:
-            </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1.25rem', color: '#bbb', marginTop: '0.2rem' }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-                <CheckCircle2 size={14} color="var(--alert-green)" /> <strong>Solo Productos Nuevos:</strong> Descarte automático de usados y reacondicionados.
-              </span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-                <Layers size={14} color="var(--accent)" /> <strong>Filtro por Modelo y P/N:</strong> No se aceptan cables o repuestos que no sean el equipo completo.
-              </span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-                <DollarSign size={14} color="#ffb74d" /> <strong>Tipo de Cambio Editable:</strong> Modifica la tasa del dólar para recalcular cotizaciones en tiempo real.
-              </span>
-            </div>
+    <motion.div 
+      initial={{ opacity: 0 }} 
+      animate={{ opacity: 1 }} 
+      transition={{ duration: 0.2 }}
+      className="max-w-7xl mx-auto p-4 md:p-8 space-y-6"
+    >
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-zinc-200 dark:border-zinc-800">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400 font-mono">
+              PANEL DE CONTROL
+            </span>
+            <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono ${
+              isEngineOnline 
+                ? 'text-emerald-500 bg-emerald-500/10 border border-emerald-500/20' 
+                : 'text-red-500 bg-red-500/10 border border-red-500/20'
+            }`}>
+              <span className={`w-1.5 h-1.5 rounded-full ${isEngineOnline ? 'bg-emerald-500' : 'bg-red-500'}`}></span>
+              {isEngineOnline ? 'ONLINE' : 'OFFLINE'}
+            </span>
           </div>
+          <h1 className="text-xl md:text-2xl font-bold tracking-tight text-zinc-950 dark:text-zinc-50 mt-0.5">
+            SpiderWeb — Monitoreo de Adquisiciones IT
+          </h1>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+            Scraper Voyant / Cirion Tech — Cazador autónomo de hardware y componentes.
+          </p>
+        </div>
+
+        {/* Top Actions */}
+        <div className="flex items-center gap-2">
+          <Link
+            to="/quotes"
+            className="h-10 px-3.5 inline-flex items-center gap-2 text-xs font-semibold rounded bg-zinc-100 hover:bg-zinc-200 text-zinc-950 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:text-zinc-50 border border-zinc-200 dark:border-zinc-800 transition-colors"
+            title="Ir a Cotizaciones y Canasta"
+          >
+            <ShoppingCart size={14} />
+            <span className="hidden sm:inline">Canasta</span>
+            {activeBasketCount > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold bg-zinc-950 text-zinc-50 dark:bg-zinc-50 dark:text-zinc-950">
+                {activeBasketCount}
+              </span>
+            )}
+          </Link>
+
           <button
-            onClick={() => setShowHelperBanner(false)}
-            style={{ background: 'transparent', border: 'none', color: '#666', cursor: 'pointer', fontSize: '0.8rem' }}
-            title="Ocultar resumen"
+            type="button"
+            onClick={loadData}
+            className="h-10 px-3.5 inline-flex items-center gap-2 text-xs font-semibold rounded bg-zinc-100 hover:bg-zinc-200 text-zinc-950 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:text-zinc-50 border border-zinc-200 dark:border-zinc-800 transition-colors"
+            title="Refrescar datos"
           >
-            ✕
+            <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+            <span className="hidden sm:inline">Refrescar</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleTrigger}
+            disabled={triggerStatus !== ''}
+            className="h-10 px-4 inline-flex items-center gap-2 text-xs font-semibold rounded bg-zinc-950 text-zinc-50 hover:bg-zinc-800 dark:bg-zinc-50 dark:text-zinc-950 dark:hover:bg-zinc-200 transition-colors"
+          >
+            <Play size={14} className={triggerStatus ? "animate-pulse" : ""} />
+            <span>{triggerStatus || 'Ejecutar Scraping'}</span>
           </button>
         </div>
-      )}
-
-      <div className="sharp-grid">
-        <motion.div variants={item} className="sharp-panel">
-          <div>
-            <div className="panel-title">
-              <Activity size={16}/> Estado del Motor
-              <span className="panel-badge-status">v3.11</span>
-            </div>
-            <div className="panel-data" style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-              <span className={`status-indicator ${isEngineOnline ? 'online-pulse' : 'offline'}`}></span>
-              <span className={isEngineOnline ? 'engine-online-text' : ''} style={{ color: isEngineOnline ? '#00ff66' : 'var(--alert-red)' }}>
-                {isEngineOnline ? 'EN LÍNEA' : 'DESCONECTADO'}
-              </span>
-            </div>
-            <div className="panel-chips">
-              <span className="panel-chip success">
-                <Radio size={11} /> APScheduler: 12h
-              </span>
-              <span className="panel-chip accent">
-                <Database size={11} /> Supabase Cloud
-              </span>
-              <span className="panel-chip">
-                TLS Pooler Activo
-              </span>
-            </div>
-          </div>
-          <div className="panel-meta">
-            <span>{isEngineOnline ? 'MODO: Autónomo (Activo)' : 'MODO: Sin conexión'}</span>
-            <span style={{ color: '#00ff66', fontFamily: 'JetBrains Mono', fontSize: '0.7rem' }}>PING &lt; 50ms</span>
-          </div>
-        </motion.div>
-        
-        <motion.div variants={item} className="sharp-panel">
-          <div>
-            <div className="panel-title">
-              <Target size={16}/> Objetivos Activos
-              <span className="panel-badge-status">100% Nuevos</span>
-            </div>
-            <div className="panel-data" style={{ display: 'flex', alignItems: 'baseline', gap: '0.4rem' }}>
-              <span>{products.length}</span>
-              <span className="panel-unit">equipos IT</span>
-            </div>
-            <div className="panel-chips">
-              <span className="panel-chip accent">
-                <Server size={11} /> Cisco: {ciscoCount}
-              </span>
-              <span className="panel-chip">
-                <Cpu size={11} /> MikroTik: {mikrotikCount}
-              </span>
-              <span className="panel-chip success">
-                Regla P/N Estricta
-              </span>
-            </div>
-          </div>
-          <div className="panel-meta">
-            <span>Filtro: Sin usados</span>
-            <Link to="/products" className="panel-link">
-              GESTIONAR <ArrowUpRight size={12} />
-            </Link>
-          </div>
-        </motion.div>
-        
-        <motion.div variants={item} className="sharp-panel">
-          <div>
-            <div className="panel-title">
-              <Zap size={16}/> Oportunidades Hoy
-              <span className="panel-badge-status">Histórico</span>
-            </div>
-            <div className="panel-data" style={{ display: 'flex', alignItems: 'baseline', gap: '0.4rem' }}>
-              <span>{deals.length}</span>
-              <span className="panel-unit">cotizaciones</span>
-            </div>
-            <div className="panel-chips">
-              <span className="panel-chip">
-                Amazon: {amazonDeals}
-              </span>
-              <span className="panel-chip">
-                MercadoLibre: {mlDeals}
-              </span>
-              <span className="panel-chip warning">
-                T.C. S/ {exchangeRate.toFixed(2)}
-              </span>
-            </div>
-          </div>
-          <div className="panel-meta">
-            <span>Auditoría: Verificada</span>
-            <span style={{ color: '#aaa', fontFamily: 'JetBrains Mono', fontSize: '0.7rem' }}>{deals.length > 0 ? 'LOG ACTIVO' : 'SIN REGISTROS'}</span>
-          </div>
-        </motion.div>
-
-        <motion.div variants={item} className="sharp-panel">
-          <div>
-            <div className="panel-title">
-              <Building2 size={16}/> Proveedores y Tiendas
-              <span className="panel-badge-status">Multicanal</span>
-            </div>
-            <div className="panel-data" style={{ display: 'flex', alignItems: 'baseline', gap: '0.4rem' }}>
-              <span>{activeVendorsCount}</span>
-              <span className="panel-unit">conectados</span>
-            </div>
-            <div className="panel-chips">
-              {displayVendors.slice(0, 4).map((v) => (
-                <span key={v.vendor_id} className="panel-chip-vendor">
-                  <span className="vendor-dot"></span>
-                  {v.vendor_name}
-                </span>
-              ))}
-            </div>
-          </div>
-          <div className="panel-meta">
-            <span>COBERTURA: PE + USA</span>
-            <Link to="/vendors" className="panel-link">
-              VER CANALES <ArrowUpRight size={12} />
-            </Link>
-          </div>
-        </motion.div>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '3rem' }}>
-        <motion.div variants={item}>
-          <h2 className="section-title"><Target size={18} /> Objetivos Monitorizados</h2>
-          <div className="table-container">
+      {/* Metrics Row */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 rounded">
+          <div className="flex items-center gap-2 text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
+            <Database size={14} /> Objetivos
+          </div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-zinc-950 dark:text-zinc-50 mt-2">
+            {products.length}
+          </div>
+          <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">
+            Hardware bajo seguimiento
+          </div>
+        </div>
+
+        <div className="bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 rounded">
+          <div className="flex items-center gap-2 text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
+            <Activity size={14} /> Ofertas Activas
+          </div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-zinc-950 dark:text-zinc-50 mt-2">
+            {deals.length}
+          </div>
+          <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">
+            Top cotizaciones detectadas
+          </div>
+        </div>
+
+        <div className="bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 rounded">
+          <div className="flex items-center gap-2 text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
+            <Server size={14} /> Tiendas Activas
+          </div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-zinc-950 dark:text-zinc-50 mt-2">
+            {activeVendorsCount} <span className="text-sm font-normal text-zinc-500">/ {vendors.length}</span>
+          </div>
+          <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">
+            Fuentes de extracción
+          </div>
+        </div>
+
+        <div className="bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-4 rounded flex flex-col justify-between">
+          <div className="flex items-center justify-between text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
+            <span className="flex items-center gap-1.5"><DollarSign size={14} /> T.C. USD/PEN</span>
+            <Link 
+              to="/currencies" 
+              className="text-[10px] font-mono text-zinc-500 hover:text-zinc-950 dark:hover:text-zinc-50 transition-colors underline"
+            >
+              PANEL FX →
+            </Link>
+          </div>
+          <div className="flex items-center gap-2 mt-2">
+            <span className="text-xs font-mono text-zinc-400">S/.</span>
+            <input 
+              type="number" 
+              step="0.001" 
+              value={exchangeRate} 
+              onChange={e => handleExchangeRateChange(parseFloat(e.target.value) || 3.75)}
+              className="w-24 h-8 px-2 text-sm font-mono tabular-nums bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded text-zinc-950 dark:text-zinc-50 focus:outline-none"
+            />
+          </div>
+          <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1 flex items-center justify-between">
+            <span>Sincronizado SUNAT</span>
+            <Link to="/currencies" className="hover:underline text-[10px] font-mono">
+              Simulador
+            </Link>
+          </div>
+        </div>
+      </div>
+
+      {/* Control & Filter Strip */}
+      <div className="bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded p-4 flex flex-col sm:flex-row gap-3 justify-between items-center">
+        <div className="relative w-full sm:w-80">
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+          <input 
+            type="text" 
+            placeholder="Buscar por producto, título o tienda..." 
+            value={searchDeal}
+            onChange={e => setSearchDeal(e.target.value)}
+            className="w-full h-10 pl-9 pr-3 text-xs bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded text-zinc-950 dark:text-zinc-50 placeholder-zinc-400 focus:outline-none focus:ring-1 focus:ring-zinc-400 dark:focus:ring-zinc-600 font-mono"
+          />
+        </div>
+
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <select 
+            value={vendorFilter}
+            onChange={e => setVendorFilter(e.target.value)}
+            className="h-10 px-3 text-xs bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded text-zinc-950 dark:text-zinc-50 focus:outline-none font-mono flex-1 sm:flex-initial"
+          >
+            <option value="all">Todas las tiendas</option>
+            {vendors.map(v => (
+              <option key={v.vendor_id} value={v.vendor_name}>{v.vendor_name}</option>
+            ))}
+          </select>
+
+          <div className="flex border border-zinc-200 dark:border-zinc-800 rounded overflow-hidden h-10">
+            <button
+              type="button"
+              onClick={() => setDisplayMode('both')}
+              className={`px-3 text-xs font-mono transition-colors ${
+                displayMode === 'both' 
+                  ? 'bg-zinc-200 text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50 font-bold' 
+                  : 'text-zinc-500 hover:text-zinc-950 dark:hover:text-zinc-50'
+              }`}
+            >
+              AMBAS
+            </button>
+            <button
+              type="button"
+              onClick={() => setDisplayMode('usd')}
+              className={`px-3 text-xs font-mono transition-colors ${
+                displayMode === 'usd' 
+                  ? 'bg-zinc-200 text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50 font-bold' 
+                  : 'text-zinc-500 hover:text-zinc-950 dark:hover:text-zinc-50'
+              }`}
+            >
+              USD
+            </button>
+            <button
+              type="button"
+              onClick={() => setDisplayMode('original')}
+              className={`px-3 text-xs font-mono transition-colors ${
+                displayMode === 'original' 
+                  ? 'bg-zinc-200 text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50 font-bold' 
+                  : 'text-zinc-500 hover:text-zinc-950 dark:hover:text-zinc-50'
+              }`}
+            >
+              ORIGINAL
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Desktop Table View (>= md) */}
+      <div className="hidden md:block bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded overflow-hidden">
+        <table className="w-full text-left text-xs">
+          <thead>
+            <tr className="border-b border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 uppercase tracking-wider font-semibold">
+              <th className="py-2.5 px-4">Objetivo</th>
+              <th className="py-2.5 px-4">Publicación Detectada</th>
+              <th className="py-2.5 px-4">Tienda</th>
+              <th className="py-2.5 px-4 text-right">Precio Normalizado</th>
+              <th className="py-2.5 px-4">Stock</th>
+              <th className="py-2.5 px-4 text-right">Captura</th>
+              <th className="py-2.5 px-4 text-right">Acción</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
             {loading ? (
-              <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--accent)' }}>CARGANDO OBJETIVOS...</div>
-            ) : products.length === 0 ? (
-              <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-secondary)' }}>No hay productos registrados.</div>
+              <tr>
+                <td colSpan={7} className="py-12 text-center text-zinc-400">
+                  Cargando cotizaciones...
+                </td>
+              </tr>
+            ) : filteredDeals.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="py-12 text-center text-zinc-400">
+                  No se encontraron cotizaciones con los filtros actuales.
+                </td>
+              </tr>
             ) : (
-              <table className="sharp-table">
-                <thead>
-                  <tr>
-                    <th onClick={() => handleSort('id')} style={{cursor: 'pointer', userSelect: 'none'}}>
-                      ID {sortConfig?.key === 'id' ? (sortConfig.direction === 'asc' ? '↑' : '↓') : ''}
-                    </th>
-                    <th onClick={() => handleSort('name')} style={{cursor: 'pointer', userSelect: 'none'}}>
-                      TÉRMINO / BÚSQUEDA {sortConfig?.key === 'name' ? (sortConfig.direction === 'asc' ? '↑' : '↓') : ''}
-                    </th>
-                    <th onClick={() => handleSort('brand')} style={{cursor: 'pointer', userSelect: 'none'}}>
-                      MARCA {sortConfig?.key === 'brand' ? (sortConfig.direction === 'asc' ? '↑' : '↓') : ''}
-                    </th>
-                    <th onClick={() => handleSort('model')} style={{cursor: 'pointer', userSelect: 'none'}}>
-                      MODELO {sortConfig?.key === 'model' ? (sortConfig.direction === 'asc' ? '↑' : '↓') : ''}
-                    </th>
-                    <th onClick={() => handleSort('part')} style={{cursor: 'pointer', userSelect: 'none'}}>
-                      PART NUMBER {sortConfig?.key === 'part' ? (sortConfig.direction === 'asc' ? '↑' : '↓') : ''}
-                    </th>
-                    <th onClick={() => handleSort('category')} style={{cursor: 'pointer', userSelect: 'none'}}>
-                      CATEGORÍA {sortConfig?.key === 'category' ? (sortConfig.direction === 'asc' ? '↑' : '↓') : ''}
-                    </th>
-                    <th>DESCRIPCIÓN</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sortedProducts.map((prod, idx) => (
-                    <motion.tr 
-                      key={prod.product_id}
-                      initial={{ opacity: 0, x: -10 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: 0.1 + (idx * 0.05) }}
-                    >
-                      <td style={{ color: 'var(--text-secondary)' }}>#{prod.product_id}</td>
-                      <td style={{ fontWeight: 'bold' }}>{prod.product_name}</td>
-                      <td>{prod.brand?.brand_name || 'N/A'}</td>
-                      <td>{prod.model_number || 'N/A'}</td>
-                      <td>{prod.part_number || 'N/A'}</td>
-                      <td>{prod.category?.category_name || 'General'}</td>
-                      <td>
-                        {prod.description ? (
-                          expandedDescIds.includes(prod.product_id) ? (
-                            <div style={{ cursor: 'pointer', maxWidth: '200px', whiteSpace: 'normal', wordBreak: 'break-word', fontSize: '0.8rem', color: 'var(--text-secondary)' }} onClick={() => toggleDesc(prod.product_id)}>
-                              {prod.description}
-                            </div>
+              filteredDeals.map(deal => {
+                const isUSD = deal.currency_code === 'USD';
+                const calculatedUSD = isUSD ? deal.price_original : (deal.price_original / exchangeRate);
+                const calculatedPEN = !isUSD ? deal.price_original : (deal.price_original * exchangeRate);
+
+                return (
+                  <tr key={deal.log_id} className="hover:bg-zinc-100/60 dark:hover:bg-zinc-800/40 transition-colors">
+                    <td className="py-2.5 px-4 font-semibold text-zinc-950 dark:text-zinc-50">
+                      {deal.product_name || 'Sin asignar'}
+                    </td>
+                    <td className="py-2.5 px-4 max-w-sm text-zinc-700 dark:text-zinc-300">
+                      <div className="flex items-center gap-3">
+                        <div 
+                          onClick={() => setPreviewDeal(deal)}
+                          className="relative w-9 h-9 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 flex items-center justify-center shrink-0 overflow-hidden p-0.5 cursor-pointer hover:border-zinc-400 dark:hover:border-zinc-600 transition-all hover:scale-105 active:scale-95 group"
+                          title="Clic para previsualizar ampliado"
+                        >
+                          {deal.image_url ? (
+                            <img 
+                              src={deal.image_url} 
+                              alt={deal.offer_title || 'Producto'} 
+                              className="w-full h-full object-contain"
+                              loading="lazy"
+                              onError={(e) => {
+                                (e.currentTarget as HTMLElement).style.display = 'none';
+                              }}
+                            />
                           ) : (
-                            <div style={{ cursor: 'pointer', maxWidth: '150px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: '0.8rem', color: 'var(--text-secondary)' }} onClick={() => toggleDesc(prod.product_id)} title="Click para expandir">
-                              {prod.description}
-                            </div>
-                          )
-                        ) : (
-                          <span style={{ color: '#555' }}>-</span>
-                        )}
-                      </td>
-                    </motion.tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </motion.div>
-
-        <motion.div variants={item}>
-          <div style={{ 
-            display: 'flex', 
-            justifyContent: 'space-between', 
-            alignItems: 'center', 
-            flexWrap: 'wrap', 
-            gap: '1rem', 
-            marginBottom: '1rem' 
-          }}>
-            <h2 className="section-title" style={{ margin: 0 }}>
-              <Zap size={18} /> Últimas Oportunidades
-            </h2>
-
-            {/* Panel de Control de Divisas y Tipo de Cambio */}
-            <div style={{ 
-              display: 'flex', 
-              alignItems: 'center', 
-              gap: '1rem', 
-              flexWrap: 'wrap',
-              background: '#0d0d0d', 
-              border: '1px solid #222', 
-              padding: '0.4rem 0.8rem', 
-              borderRadius: '4px' 
-            }}>
-              {/* Input de Tipo de Cambio Editable */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                <span style={{ color: 'var(--alert-green)', fontWeight: 'bold' }}>$ 1 USD =</span>
-                <input 
-                  type="number" 
-                  step="0.01" 
-                  min="0.1" 
-                  value={exchangeRate}
-                  onChange={(e) => {
-                    const val = parseFloat(e.target.value);
-                    if (!isNaN(val) && val > 0) {
-                      setExchangeRate(val);
-                      localStorage.setItem('custom_usd_exchange_rate', val.toString());
-                    }
-                  }}
-                  style={{
-                    width: '65px',
-                    padding: '0.2rem 0.4rem',
-                    background: '#1a1a1a',
-                    border: '1px solid var(--accent)',
-                    color: '#fff',
-                    borderRadius: '3px',
-                    fontWeight: 'bold',
-                    fontSize: '0.85rem',
-                    textAlign: 'center'
-                  }}
-                  title="Modifica el tipo de cambio del dólar en tiempo real"
-                />
-                <span style={{ fontSize: '0.75rem', color: '#888' }}>PEN (Soles)</span>
-              </div>
-
-              {/* Selector de Modo de Visualización */}
-              <div style={{ display: 'flex', gap: '0.25rem', borderLeft: '1px solid #333', paddingLeft: '0.8rem' }}>
-                <button
-                  type="button"
-                  onClick={() => setDisplayMode('both')}
-                  style={{
-                    padding: '0.25rem 0.6rem',
-                    fontSize: '0.7rem',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    background: displayMode === 'both' ? 'var(--accent)' : '#181818',
-                    color: displayMode === 'both' ? '#000' : 'var(--text-secondary)',
-                    border: '1px solid',
-                    borderColor: displayMode === 'both' ? 'var(--accent)' : '#333',
-                    borderRadius: '3px',
-                    transition: 'all 0.2s'
-                  }}
-                >
-                  AMBOS
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDisplayMode('usd')}
-                  style={{
-                    padding: '0.25rem 0.6rem',
-                    fontSize: '0.7rem',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    background: displayMode === 'usd' ? 'var(--accent)' : '#181818',
-                    color: displayMode === 'usd' ? '#000' : 'var(--text-secondary)',
-                    border: '1px solid',
-                    borderColor: displayMode === 'usd' ? 'var(--accent)' : '#333',
-                    borderRadius: '3px',
-                    transition: 'all 0.2s'
-                  }}
-                >
-                  EN USD ($)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDisplayMode('original')}
-                  style={{
-                    padding: '0.25rem 0.6rem',
-                    fontSize: '0.7rem',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    background: displayMode === 'original' ? 'var(--accent)' : '#181818',
-                    color: displayMode === 'original' ? '#000' : 'var(--text-secondary)',
-                    border: '1px solid',
-                    borderColor: displayMode === 'original' ? 'var(--accent)' : '#333',
-                    borderRadius: '3px',
-                    transition: 'all 0.2s'
-                  }}
-                >
-                  ORIGINAL
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="table-container">
-            {loading ? (
-              <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--accent)', letterSpacing: '2px' }}>
-                <Activity size={32} className="animate-pulse" style={{ margin: '0 auto', display: 'block', marginBottom: '1rem' }} />
-                SINCRONIZANDO ENLACE...
-              </div>
-            ) : deals.length === 0 ? (
-              <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-secondary)' }}>No hay oportunidades registradas aún en la Base de Datos.</div>
-            ) : (
-              <table className="sharp-table">
-                <thead>
-                  <tr>
-                    <th>OBJETIVO / BÚSQUEDA</th>
-                    <th>TIENDA</th>
-                    {(displayMode === 'both' || displayMode === 'original') && (
-                      <th>PRECIO ORIGINAL</th>
-                    )}
-                    {(displayMode === 'both' || displayMode === 'usd') && (
-                      <th>PRECIO CONVERTIDO (USD)</th>
-                    )}
-                    <th>ESTADO</th>
-                    <th>CAPTURADO</th>
-                    <th>ACCIÓN</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {deals.map((deal, idx) => {
-                    const isPen = deal.currency_code === 'PEN';
-                    const calculatedUsd = isPen ? (deal.price_original / exchangeRate) : deal.price_original;
-                    const originalFormatted = `${deal.currency_symbol || (isPen ? 'S/' : '$')} ${deal.price_original.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-                    return (
-                      <motion.tr 
-                        key={deal.log_id}
-                        initial={{ opacity: 0, x: -10 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ delay: 0.3 + (idx * 0.05) }}
-                      >
-                        <td style={{ fontWeight: 'bold', color: '#fff' }}>
-                          <div>{deal.product_name || 'Objetivo'}</div>
-                          {deal.offer_title && deal.offer_title !== deal.product_name && (
-                            <div style={{ fontSize: '0.75rem', color: '#888', fontWeight: 'normal', marginTop: '0.2rem' }}>
-                              {deal.offer_title}
-                            </div>
+                            <ImageIcon size={15} className="text-zinc-400" />
                           )}
-                        </td>
-                        <td>
-                          <span style={{ 
-                            padding: '0.2rem 0.5rem', 
-                            background: '#151515', 
-                            border: '1px solid #333', 
-                            fontSize: '0.75rem', 
-                            borderRadius: '3px',
-                            color: 'var(--accent)',
-                            fontWeight: 600
-                          }}>
-                            {deal.vendor_name || 'General'}
+                          <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                            <ZoomIn size={12} className="text-white" />
+                          </div>
+                        </div>
+                        <div className="min-w-0 flex-1 truncate" title={deal.offer_title || ''}>
+                          <span className="truncate block font-medium text-zinc-950 dark:text-zinc-50">
+                            {deal.offer_title || 'Publicación sin título'}
                           </span>
-                        </td>
-
-                        {/* Columna Precio Original */}
-                        {(displayMode === 'both' || displayMode === 'original') && (
-                          <td style={{ fontSize: '0.95rem', fontWeight: 600, color: '#e0e0e0' }}>
-                            <span style={{ 
-                              padding: '0.15rem 0.4rem', 
-                              background: '#222', 
-                              borderRadius: '3px', 
-                              fontSize: '0.7rem', 
-                              marginRight: '0.4rem',
-                              color: isPen ? '#ffb74d' : 'var(--alert-green)'
-                            }}>
-                              {deal.currency_code}
-                            </span>
-                            {originalFormatted}
-                          </td>
-                        )}
-
-                        {/* Columna Precio Convertido USD */}
-                        {(displayMode === 'both' || displayMode === 'usd') && (
-                          <td style={{ color: 'var(--alert-green)', fontWeight: 'bold', fontSize: '1.05rem' }}>
-                            ${calculatedUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                            {isPen && (
-                              <div style={{ fontSize: '0.65rem', color: '#666', fontWeight: 'normal' }}>
-                                (TC: {exchangeRate.toFixed(2)})
-                              </div>
-                            )}
-                          </td>
-                        )}
-
-                        <td>
-                          <span className={`status-indicator ${deal.stock_status === 'IN_STOCK' ? '' : 'offline'}`}></span>
-                          {deal.stock_status === 'IN_STOCK' ? 'En Stock' : deal.stock_status}
-                        </td>
-                        <td style={{ fontFamily: 'monospace', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                          {new Date(deal.scraped_at).toLocaleTimeString()} ({new Date(deal.scraped_at).toLocaleDateString()})
-                        </td>
-                        <td>
-                          {deal.product_url ? (
-                            <a 
-                              href={deal.product_url} 
-                              target="_blank" 
-                              rel="noreferrer" 
-                              className="sharp-btn" 
-                              style={{ padding: '0.35rem 0.7rem', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '0.4rem', textDecoration: 'none' }}
-                            >
-                              VER OFERTA <ExternalLink size={12} />
-                            </a>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-4">
+                      <span className="font-mono px-2 py-0.5 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 text-zinc-700 dark:text-zinc-300">
+                        {deal.vendor_name || 'Desconocido'}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-4 text-right font-mono tabular-nums">
+                      {displayMode === 'usd' && (
+                        <div className="font-bold text-zinc-950 dark:text-zinc-50">${calculatedUSD.toFixed(2)}</div>
+                      )}
+                      {displayMode === 'original' && (
+                        <div className="font-bold text-zinc-950 dark:text-zinc-50">
+                          {deal.currency_symbol} {deal.price_original.toFixed(2)}
+                        </div>
+                      )}
+                      {displayMode === 'both' && (
+                        <div>
+                          <div className="font-bold text-zinc-950 dark:text-zinc-50">${calculatedUSD.toFixed(2)}</div>
+                          <div className="text-[11px] text-zinc-400">S/. {calculatedPEN.toFixed(2)}</div>
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-4">
+                      <span className={`inline-flex px-2 py-0.5 rounded text-[11px] font-mono border ${
+                        deal.stock_status === 'IN_STOCK'
+                          ? 'text-emerald-500 bg-emerald-500/10 border-emerald-500/20'
+                          : deal.stock_status === 'OUT_OF_STOCK'
+                          ? 'text-red-500 bg-red-500/10 border-red-500/20'
+                          : 'text-zinc-400 bg-zinc-500/10 border-zinc-500/20'
+                      }`}>
+                        {deal.stock_status === 'IN_STOCK' ? 'DISPONIBLE' : deal.stock_status === 'OUT_OF_STOCK' ? 'AGOTADO' : 'CONSULTAR'}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-4 text-right font-mono text-zinc-400 text-[11px]">
+                      {new Date(deal.scraped_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </td>
+                    <td className="py-2.5 px-4 text-right">
+                      <div className="inline-flex items-center gap-1.5 justify-end">
+                        <button
+                          type="button"
+                          onClick={(e) => handleAddToBasket(deal, e)}
+                          disabled={addingToCartId === deal.log_id}
+                          title="Añadir a cotización activa"
+                          className={`h-8 px-2.5 inline-flex items-center gap-1.5 rounded text-xs font-semibold border transition-all ${
+                            addedToCartId === deal.log_id
+                              ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/30'
+                              : 'bg-zinc-100 hover:bg-zinc-200 text-zinc-950 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-50 border-zinc-200 dark:border-zinc-700'
+                          }`}
+                        >
+                          {addedToCartId === deal.log_id ? (
+                            <>
+                              <Check size={12} className="text-emerald-500" />
+                              <span className="hidden lg:inline text-emerald-500">Agregado</span>
+                            </>
                           ) : (
-                            <span style={{ color: '#555' }}>-</span>
+                            <>
+                              <ShoppingCart size={12} />
+                              <span className="hidden lg:inline">+ Canasta</span>
+                            </>
                           )}
-                        </td>
-                      </motion.tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                        </button>
+                        {deal.product_url ? (
+                          <a
+                            href={deal.product_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded text-xs font-semibold bg-zinc-100 hover:bg-zinc-200 text-zinc-950 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-50 border border-zinc-200 dark:border-zinc-700 transition-colors"
+                          >
+                            <span>Ver</span>
+                            <ExternalLink size={12} />
+                          </a>
+                        ) : (
+                          <span className="text-zinc-400">—</span>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
             )}
-          </div>
-        </motion.div>
+          </tbody>
+        </table>
       </div>
+
+      {/* Mobile Stacked Cards (< md) */}
+      <div className="md:hidden space-y-3">
+        {loading ? (
+          <div className="p-8 text-center text-xs text-zinc-400">Cargando cotizaciones...</div>
+        ) : filteredDeals.length === 0 ? (
+          <div className="p-8 text-center text-xs text-zinc-400">No hay ofertas que mostrar.</div>
+        ) : (
+          filteredDeals.map(deal => {
+            const isUSD = deal.currency_code === 'USD';
+            const calculatedUSD = isUSD ? deal.price_original : (deal.price_original / exchangeRate);
+            const calculatedPEN = !isUSD ? deal.price_original : (deal.price_original * exchangeRate);
+
+            return (
+              <div 
+                key={deal.log_id}
+                className="bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded p-4 space-y-3"
+              >
+                <div className="flex items-start gap-3">
+                  <div 
+                    onClick={() => setPreviewDeal(deal)}
+                    className="w-12 h-12 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 flex items-center justify-center shrink-0 overflow-hidden p-1 cursor-pointer active:scale-95 transition-transform"
+                    title="Toca para ampliar y ver detalle"
+                  >
+                    {deal.image_url ? (
+                      <img 
+                        src={deal.image_url} 
+                        alt={deal.offer_title || 'Producto'} 
+                        className="w-full h-full object-contain"
+                        loading="lazy"
+                        onError={(e) => {
+                          (e.currentTarget as HTMLElement).style.display = 'none';
+                        }}
+                      />
+                    ) : (
+                      <ImageIcon size={18} className="text-zinc-400" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] font-mono uppercase text-zinc-400 block truncate">
+                        {deal.product_name || 'Sin asignar'}
+                      </span>
+                      <span className="shrink-0 font-mono text-[10px] px-1.5 py-0.5 rounded border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950">
+                        {deal.vendor_name}
+                      </span>
+                    </div>
+                    <h3 className="text-xs font-semibold text-zinc-950 dark:text-zinc-50 line-clamp-2 mt-0.5">
+                      {deal.offer_title || 'Publicación sin título'}
+                    </h3>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                  <div className="font-mono tabular-nums">
+                    <div className="text-base font-bold text-zinc-950 dark:text-zinc-50">
+                      ${calculatedUSD.toFixed(2)}
+                    </div>
+                    <div className="text-[11px] text-zinc-400">
+                      S/. {calculatedPEN.toFixed(2)}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleAddToBasket(deal)}
+                      disabled={addingToCartId === deal.log_id}
+                      className={`h-10 px-3 inline-flex items-center justify-center gap-1.5 rounded text-xs font-semibold border transition-colors ${
+                        addedToCartId === deal.log_id
+                          ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/30'
+                          : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-950 dark:text-zinc-50 border-zinc-200 dark:border-zinc-700'
+                      }`}
+                    >
+                      {addedToCartId === deal.log_id ? <Check size={14} /> : <ShoppingCart size={14} />}
+                      <span>{addedToCartId === deal.log_id ? 'Agregado' : '+ Canasta'}</span>
+                    </button>
+
+                    {deal.product_url && (
+                      <a
+                        href={deal.product_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="h-10 px-3.5 inline-flex items-center gap-1.5 rounded text-xs font-semibold bg-zinc-950 text-zinc-50 dark:bg-zinc-50 dark:text-zinc-950"
+                      >
+                        <span>Tienda</span>
+                        <ArrowUpRight size={14} />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Modal de Previsualización Ampliada de Oferta */}
+      <AnimatePresence>
+        {previewDeal && (() => {
+          const isUSD = previewDeal.currency_code === 'USD';
+          const calculatedUSD = isUSD ? previewDeal.price_original : (previewDeal.price_original / exchangeRate);
+          const calculatedPEN = !isUSD ? previewDeal.price_original : (previewDeal.price_original * exchangeRate);
+
+          return (
+            <div 
+              className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs"
+              onClick={() => setPreviewDeal(null)}
+            >
+              <motion.div
+                initial={{ opacity: 0, scale: 0.95, y: 10 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.95, y: 10 }}
+                transition={{ duration: 0.15 }}
+                className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg max-w-lg w-full p-5 space-y-4 shadow-2xl overflow-hidden"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {/* Header modal */}
+                <div className="flex items-center justify-between pb-3 border-b border-zinc-200 dark:border-zinc-800">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-950 text-zinc-700 dark:text-zinc-300">
+                      {previewDeal.vendor_name || 'Tienda'}
+                    </span>
+                    <span className="text-xs text-zinc-400 font-mono">
+                      Log #{previewDeal.log_id}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewDeal(null)}
+                    className="h-8 w-8 inline-flex items-center justify-center rounded text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-50 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+
+                {/* Imagen Ampliada */}
+                <div className="w-full h-64 bg-white dark:bg-zinc-950 rounded border border-zinc-200 dark:border-zinc-800 flex items-center justify-center p-4 overflow-hidden relative">
+                  {previewDeal.image_url ? (
+                    <img 
+                      src={previewDeal.image_url} 
+                      alt={previewDeal.offer_title || 'Producto'} 
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  ) : (
+                    <div className="text-center text-zinc-400">
+                      <ImageIcon size={36} className="mx-auto mb-2 opacity-50" />
+                      <span className="text-xs font-mono">Sin imagen disponible</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Info & Detalle */}
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-mono text-zinc-400 uppercase">
+                    Objetivo: <span className="text-zinc-950 dark:text-zinc-100 font-semibold">{previewDeal.product_name || 'Sin asignar'}</span>
+                  </div>
+                  <h3 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50 leading-snug">
+                    {previewDeal.offer_title || 'Publicación sin título'}
+                  </h3>
+                </div>
+
+                {/* Precios y Stock */}
+                <div className="bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded p-3 flex items-center justify-between">
+                  <div className="font-mono tabular-nums">
+                    <div className="text-lg font-bold text-zinc-950 dark:text-zinc-50">
+                      ${calculatedUSD.toFixed(2)} USD
+                    </div>
+                    <div className="text-xs text-zinc-500 dark:text-zinc-400">
+                      S/. {calculatedPEN.toFixed(2)} PEN (T.C. {exchangeRate.toFixed(2)})
+                    </div>
+                  </div>
+
+                  <span className={`inline-flex px-2.5 py-1 rounded text-xs font-mono font-semibold border ${
+                    previewDeal.stock_status === 'IN_STOCK'
+                      ? 'text-emerald-500 bg-emerald-500/10 border-emerald-500/20'
+                      : previewDeal.stock_status === 'OUT_OF_STOCK'
+                      ? 'text-red-500 bg-red-500/10 border-red-500/20'
+                      : 'text-zinc-400 bg-zinc-500/10 border-zinc-500/20'
+                  }`}>
+                    {previewDeal.stock_status === 'IN_STOCK' ? 'EN STOCK' : previewDeal.stock_status === 'OUT_OF_STOCK' ? 'AGOTADO' : 'CONSULTAR'}
+                  </span>
+                </div>
+
+                {/* Actions Footer */}
+                <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
+                  <span className="text-[11px] font-mono text-zinc-400">
+                    Capturado: {new Date(previewDeal.scraped_at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+                  </span>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleAddToBasket(previewDeal)}
+                      disabled={addingToCartId === previewDeal.log_id}
+                      className={`h-10 px-3.5 inline-flex items-center justify-center gap-1.5 rounded text-xs font-semibold border transition-colors ${
+                        addedToCartId === previewDeal.log_id
+                          ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/30'
+                          : 'bg-zinc-100 hover:bg-zinc-200 text-zinc-950 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-50 border-zinc-200 dark:border-zinc-700'
+                      }`}
+                    >
+                      {addedToCartId === previewDeal.log_id ? <Check size={14} className="text-emerald-500" /> : <ShoppingCart size={14} />}
+                      <span>{addedToCartId === previewDeal.log_id ? 'En Canasta' : 'Añadir a Cotización'}</span>
+                    </button>
+
+                    {previewDeal.product_url && (
+                      <a
+                        href={previewDeal.product_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="h-10 px-4 inline-flex items-center justify-center gap-2 rounded text-xs font-semibold bg-zinc-950 text-zinc-50 hover:bg-zinc-800 dark:bg-zinc-50 dark:text-zinc-950 dark:hover:bg-zinc-200 transition-colors"
+                      >
+                        <span>Abrir en {previewDeal.vendor_name}</span>
+                        <ArrowUpRight size={14} />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              </motion.div>
+            </div>
+          );
+        })()}
+      </AnimatePresence>
+
+      {/* Toast Notification flotante de Canasta */}
+      <AnimatePresence>
+        {basketToast && (
+          <motion.div
+            initial={{ opacity: 0, y: 20, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 20, scale: 0.95 }}
+            transition={{ duration: 0.15 }}
+            className="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-lg bg-zinc-950 text-zinc-50 dark:bg-zinc-50 dark:text-zinc-950 shadow-2xl border border-zinc-800 dark:border-zinc-200 text-xs"
+          >
+            <ShoppingCart size={16} className="shrink-0 text-emerald-400 dark:text-emerald-600" />
+            <span className="font-medium max-w-xs truncate">{basketToast}</span>
+            <Link
+              to="/quotes"
+              className="ml-2 font-mono font-bold underline underline-offset-2 hover:opacity-80 shrink-0"
+            >
+              Ver Canasta →
+            </Link>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 };

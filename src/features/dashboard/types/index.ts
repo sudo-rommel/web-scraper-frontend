@@ -30,5 +30,6 @@ export interface Deal {
   vendor_name?: string;
   product_url?: string;
   offer_title?: string | null;
+  image_url?: string | null;
 }
 
